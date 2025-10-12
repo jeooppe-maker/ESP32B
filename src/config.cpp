@@ -4,7 +4,7 @@ const char* ssid = "melask";
 const char* password = "Mel@sk1995";
 
 const char* mqtt_server = "broker.hivemq.com";
-const int mqtt_port = 1883;
+const int mqtt_port = 8883;
 
 const char* mqtt_user = "user";
 const char* mqtt_password = "1111";
