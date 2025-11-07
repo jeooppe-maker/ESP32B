@@ -26,12 +26,58 @@ const int AUX_PIN = 4;       // або -1 якщо не використовує
 
 // Швидкості
 const unsigned long E32_BAUD = 9600;    // швидкість E32
-const unsigned long USB_BAUD = 115200;  // монітор порту
+const unsigned long USB_BAUD = 9600;  // монітор порту
 
 // Буфер і таймаут
 String line = "";
 const unsigned long LINE_TIMEOUT = 2000UL; // ms
 unsigned long lastReceiveMillis = 0UL;
+
+
+
+// Функція обробки рядка
+void processLine(const String &s) {
+  Serial.print("Received: ");
+  Serial.println(s);
+
+  // Приклад простого парсингу: "TEMP:25.3;H:60"
+  if (s.startsWith("TEMP:")) {
+    int sep = s.indexOf(';');
+    String tempStr = (sep == -1) ? s.substring(5) : s.substring(5, sep);
+    float temp = tempStr.toFloat();
+    Serial.print("Parsed temperature: ");
+    Serial.println(temp);
+  }
+  // Приклад парсингу CSV: "VAL1,VAL2,VAL3"
+  else if (s.indexOf(',') >= 0) {
+    Serial.println("CSV parts:");
+    int start = 0;
+    int idx;
+    int part = 0;
+    String token;
+    while ((idx = s.indexOf(',', start)) >= 0) {
+      token = s.substring(start, idx);
+      token.trim();
+      Serial.print("  part ");
+      Serial.print(part++);
+      Serial.print(": ");
+      Serial.println(token);
+      start = idx + 1;
+    }
+    // останній токен
+    token = s.substring(start);
+    token.trim();
+    Serial.print("  part ");
+    Serial.print(part++);
+    Serial.print(": ");
+    Serial.println(token);
+  }
+  else {
+    // Загальна обробка: просто вивести або реалізувати власну логіку
+    Serial.println("Unhandled format (raw):");
+    Serial.println(s);
+  }
+}
 
 void setup() {
   // Запускаємо USB серіал для монітора
@@ -114,46 +160,4 @@ void loop() {
   delay(1);
 }
 
-// Функція обробки рядка
-void processLine(const String &s) {
-  Serial.print("Received: ");
-  Serial.println(s);
 
-  // Приклад простого парсингу: "TEMP:25.3;H:60"
-  if (s.startsWith("TEMP:")) {
-    int sep = s.indexOf(';');
-    String tempStr = (sep == -1) ? s.substring(5) : s.substring(5, sep);
-    float temp = tempStr.toFloat();
-    Serial.print("Parsed temperature: ");
-    Serial.println(temp);
-  }
-  // Приклад парсингу CSV: "VAL1,VAL2,VAL3"
-  else if (s.indexOf(',') >= 0) {
-    Serial.println("CSV parts:");
-    int start = 0;
-    int idx;
-    int part = 0;
-    String token;
-    while ((idx = s.indexOf(',', start)) >= 0) {
-      token = s.substring(start, idx);
-      token.trim();
-      Serial.print("  part ");
-      Serial.print(part++);
-      Serial.print(": ");
-      Serial.println(token);
-      start = idx + 1;
-    }
-    // останній токен
-    token = s.substring(start);
-    token.trim();
-    Serial.print("  part ");
-    Serial.print(part++);
-    Serial.print(": ");
-    Serial.println(token);
-  }
-  else {
-    // Загальна обробка: просто вивести або реалізувати власну логіку
-    Serial.println("Unhandled format (raw):");
-    Serial.println(s);
-  }
-}
