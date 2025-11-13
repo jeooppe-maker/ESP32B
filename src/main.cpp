@@ -1,163 +1,174 @@
-/*
-  ESP32 + E32-433T30D receiver (Serial2)
-  Підключення:
-    E32 TX  -> ESP32 RX2 (за замовчуванням GPIO16)
-    E32 RX  <- ESP32 TX2 (за замовчуванням GPIO17)
-    E32 VCC -> 3.3V (або 5V якщо ваша плата має вбудований регулятор)
-    E32 GND -> GND
-    E32 M0  -> GND
-    E32 M1  -> GND
-    (AUX опціонально -> будь-який вхідний GPIO, якщо потрібно)
-
-  Налаштування:
-    - Змініть E32_BAUD якщо модуль має інший БОД (типово 9600).
-    - Змініть RX_PIN / TX_PIN якщо хочете інші UART піни.
-*/
-
 #include <Arduino.h>
 
 // UART і піни
 HardwareSerial E32Serial(2); // Serial2
-const int E32_RX_PIN = 16;   // підключити сюди TX модуля (ESP32 RX2)
-const int E32_TX_PIN = 17;   // підключити сюди RX модуля (ESP32 TX2)
+const int E32_RX_PIN = 16;
+const int E32_TX_PIN = 17;
 
 // (опціонально) AUX пін — якщо хочете перевіряти готовність модуля
-const int AUX_PIN = 4;       // або -1 якщо не використовуєте
+const int AUX_PIN = -1; // -1 якщо не використовуєте
 
 // Швидкості
-const unsigned long E32_BAUD = 9600;    // швидкість E32
-const unsigned long USB_BAUD = 9600;  // монітор порту
+const unsigned long E32_BAUD = 9600;
+const unsigned long USB_BAUD = 9600;
 
 // Буфер і таймаут
-String line = "";
-const unsigned long LINE_TIMEOUT = 2000UL; // ms
+const size_t LINE_BUF_SIZE = 1024; // змініть за потреби
+char lineBuf[LINE_BUF_SIZE];
+size_t lineIdx = 0;
+const unsigned long LINE_TIMEOUT = 300UL; // ms (коротший для швидшої відповіді)
 unsigned long lastReceiveMillis = 0UL;
 
-
-
-// Функція обробки рядка
-void processLine(const String &s) {
+// Функція обробки рядка (тепер приймає const char*)
+void processLine(const char *s) {
   Serial.print("Received: ");
   Serial.println(s);
 
   // Приклад простого парсингу: "TEMP:25.3;H:60"
-  if (s.startsWith("TEMP:")) {
-    int sep = s.indexOf(';');
-    String tempStr = (sep == -1) ? s.substring(5) : s.substring(5, sep);
-    float temp = tempStr.toFloat();
+  if (strncmp(s, "TEMP:", 5) == 0) {
+    const char *p = strchr(s + 5, ';');
+    float temp = 0.0;
+    if (p) {
+      char tmp[32] = {0};
+      size_t len = min((size_t)(p - (s + 5)), sizeof(tmp) - 1);
+      memcpy(tmp, s + 5, len);
+      tmp[len] = '\0';
+      temp = atof(tmp);
+    } else {
+      temp = atof(s + 5);
+    }
     Serial.print("Parsed temperature: ");
     Serial.println(temp);
+    return;
   }
-  // Приклад парсингу CSV: "VAL1,VAL2,VAL3"
-  else if (s.indexOf(',') >= 0) {
+
+  // CSV парсинг "VAL1,VAL2,VAL3"
+  if (strchr(s, ',')) {
     Serial.println("CSV parts:");
-    int start = 0;
-    int idx;
     int part = 0;
-    String token;
-    while ((idx = s.indexOf(',', start)) >= 0) {
-      token = s.substring(start, idx);
-      token.trim();
+    const char *start = s;
+    const char *comma;
+    while ((comma = strchr(start, ',')) != NULL) {
+      char tok[128];
+      size_t len = min((size_t)(comma - start), sizeof(tok) - 1);
+      memcpy(tok, start, len);
+      tok[len] = '\0';
       Serial.print("  part ");
       Serial.print(part++);
       Serial.print(": ");
-      Serial.println(token);
-      start = idx + 1;
+      Serial.println(tok);
+      start = comma + 1;
     }
-    // останній токен
-    token = s.substring(start);
-    token.trim();
-    Serial.print("  part ");
-    Serial.print(part++);
-    Serial.print(": ");
-    Serial.println(token);
+    if (*start) {
+      Serial.print("  part ");
+      Serial.print(part++);
+      Serial.print(": ");
+      Serial.println(start);
+    }
+    return;
   }
-  else {
-    // Загальна обробка: просто вивести або реалізувати власну логіку
-    Serial.println("Unhandled format (raw):");
-    Serial.println(s);
-  }
+
+  // Загальна обробка
+  Serial.println("Unhandled format (raw):");
+  Serial.println(s);
+}
+
+// Скинути буфер
+void resetBuffer() {
+  lineIdx = 0;
+  lineBuf[0] = '\0';
 }
 
 void setup() {
-  // Запускаємо USB серіал для монітора
   Serial.begin(USB_BAUD);
-  while (!Serial) { delay(10); } // коротка затримка для стабільності
+  while (!Serial) { delay(10); }
 
-  // Налаштуємо AUX пін якщо використовується
-  if (AUX_PIN >= 0) {
-    pinMode(AUX_PIN, INPUT);
-  }
+  if (AUX_PIN >= 0) pinMode(AUX_PIN, INPUT);
 
-  // Запуск Serial2 для E32
   E32Serial.begin(E32_BAUD, SERIAL_8N1, E32_RX_PIN, E32_TX_PIN);
 
   Serial.println();
-  Serial.println("ESP32 + E32 receiver ready");
+  Serial.println("ESP32 + E32 receiver ready (improved)");
   Serial.print("E32 baud: ");
   Serial.println(E32_BAUD);
-  Serial.print("E32 RX pin: ");
-  Serial.println(E32_RX_PIN);
-  Serial.print("E32 TX pin: ");
-  Serial.println(E32_TX_PIN);
-  if (AUX_PIN >= 0) {
-    Serial.print("AUX pin: ");
-    Serial.println(AUX_PIN);
-  }
+  Serial.print("LINE_TIMEOUT ms: ");
+  Serial.println(LINE_TIMEOUT);
 }
 
 void loop() {
-  // Якщо використовується AUX — можна контролювати стан модуля
+  // Якщо AUX підключено — читати його стан за потреби
   if (AUX_PIN >= 0) {
-    int aux = digitalRead(AUX_PIN);
-    // AUX == HIGH зазвичай означає що модуль вільний/готовий
-    // Виводимо тільки при зміні стану або за потреби (щоб не засмічувати)
-    // (Залишено закоментованим; при потребі розкоментуйте)
-    // Serial.print("AUX: "); Serial.println(aux);
+    // можна перевіряти перед відправкою
+    // int auxState = digitalRead(AUX_PIN);
+    // Serial.println(auxState);
   }
 
-  // Читання потоку байтів з E32
+  // Неперервне читання байтів з E32 (неблокуюче)
   while (E32Serial.available()) {
     char c = (char)E32Serial.read();
     lastReceiveMillis = millis();
 
+    // Ігнорувати нульові байти
+    if (c == '\0') continue;
+
+    // Обробляємо CRLF та LF: кінцем вважаємо '\n'
+    if (c == '\r') {
+      // просто пропускаємо; обробка буде при '\n' або по таймауту
+      continue;
+    }
+
     if (c == '\n') {
-      line.trim(); // прибираємо \r та зайві пробіли
-      if (line.length() > 0) {
-        processLine(line);
+      // завершити рядок, додати нуль-термінатор
+      lineBuf[lineIdx] = '\0';
+      if (lineIdx > 0) {
+        processLine(lineBuf);
       }
-      line = "";
+      resetBuffer();
     } else {
-      line += c;
-      // Захист від надто довгих рядків
-      if (line.length() > 2048) {
-        line = line.substring(line.length() - 2048);
+      // Записати в буфер, якщо місце є
+      if (lineIdx < LINE_BUF_SIZE - 1) {
+        lineBuf[lineIdx++] = c;
+      } else {
+        // Якщо переповнення — зрушити буфер вліво на половину і записати
+        size_t half = LINE_BUF_SIZE / 2;
+        memmove(lineBuf, lineBuf + half, half);
+        lineIdx = half;
+        lineBuf[lineIdx++] = c;
+        // щоб уникнути нескінченної втрати — можна викликати processLine тут
       }
     }
   }
 
   // Якщо дані перестали надходити і є частковий фрагмент — обробити по таймауту
-  if (line.length() > 0 && (millis() - lastReceiveMillis) > LINE_TIMEOUT) {
-    line.trim();
-    if (line.length() > 0) {
-      processLine(line);
-    }
-    line = "";
+  if (lineIdx > 0 && (millis() - lastReceiveMillis) > LINE_TIMEOUT) {
+    lineBuf[lineIdx] = '\0';
+    processLine(lineBuf);
+    resetBuffer();
   }
 
-  // Опціонально: пересилати текст з USB монітора до E32
+  // Надіслати текст з USB монітора до E32 (перевіряємо AUX якщо є)
   if (Serial.available()) {
-    String s = Serial.readStringUntil('\n');
+    String s = Serial.readStringUntil('\n'); // короткочасне блокування, але прийнятне для команд
     if (s.length() > 0) {
-      s += '\n';
-      E32Serial.print(s);
-      Serial.print("Sent to E32: ");
-      Serial.println(s);
+      if (AUX_PIN >= 0) {
+        int aux = digitalRead(AUX_PIN);
+        // AUX HIGH зазвичай означає готовність модуля до передачі
+        if (aux == LOW) {
+          Serial.println("E32 BUSY (AUX LOW) — message not sent");
+        } else {
+          s += '\n';
+          E32Serial.print(s);
+          Serial.print("Sent to E32: ");
+          Serial.println(s);
+        }
+      } else {
+        s += '\n';
+        E32Serial.print(s);
+        Serial.print("Sent to E32: ");
+        Serial.println(s);
+      }
     }
   }
 
-  // Коротка затримка, щоб не навантажувати CPU занадто сильно
   delay(1);
 }
-
-
