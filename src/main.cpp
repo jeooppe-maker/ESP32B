@@ -1,13 +1,62 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <PubSubClient.h>
-#include "soc/soc.h"
-#include "soc/rtc_cntl_reg.h"
 #include "DS18B20Sensor.h"
-#include <config.h>
-#include <certificates.h>
+#include "config.h"
 
-// WiFiClient espClient;
+// ====== Wi-Fi ======
+const char *ssid = "melask";
+const char *password = "Mel@sk1995";
+
+// ====== MQTT (HiveMQ Cloud) ======
+const char *mqtt_server = "5c3accf1326049d2b7808e7ff8ffe260.s1.eu.hivemq.cloud"; // наприклад: 12345abc.s1.eu.hivemq.cloud
+const int mqtt_port = 8883;
+const char *mqtt_user = "esp32user";         // логін, створений у HiveMQ Cloud
+const char *mqtt_pass = "Strongpassword123"; // пароль
+
+// --- LED ---
+// constexpr int LED_BUILTIN = 4;
+
+// constexpr int SENSOR_PIN = 17;
+
+// const char *temperatureTopic = "esp32/temperature";
+// const char *ledTopic = "esp32/led";
+
+// ====== CA сертифікат Let's Encrypt ======
+static const char ca_cert[] PROGMEM = R"EOF(
+-----BEGIN CERTIFICATE-----
+MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
+TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
+cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
+WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu
+ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY
+MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc
+h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF+
+0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX6U
+A5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq+sW
+T8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR3qyH
+B5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j3x+UC
+B5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b0SHzUv
+KBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH0ahmbWn
+OlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xDk3SzynTn
+jh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaHWBfEbwrbw
+qHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ13hef4Y53CI
+rU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNV
+HRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY9umbbjANBgkq
+hkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu+ILlaS/V9lZL
+ubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+GnY+EgPbk6ZGQ
+3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X/qkSsisRcOj/KK
+NFtY2PwByVS5uCbMiogziUwthDyC3+6WVwW6LLv3xLfHTjuCvjHIInNzktHCgKQ5
+ORAzI4JMPJ+GslWYHb4phowim57iaztXOoJwTdwJx4nLCgdNbOhdjsnvzqvHu7Ur
+TkXWStAmzOVyyghqpZXjFaH3pO3JLF+l+/+sKAIuvtd7u+Nxe5AW0wdeRlN8NwdC
+jNPElpzVmbUq4JUagEiuTDkHzsxHpFKVK7q4+63SM1N95R1NbdWhscdCb+ZAJzVc
+oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
+4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA
+mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
+emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
+-----END CERTIFICATE-----
+)EOF";
+
 WiFiClientSecure espClient;
 PubSubClient client(espClient);
 
@@ -34,101 +83,124 @@ DS18B20Sensor sensor(SENSOR_PIN);
 
 void callback(char *topic, byte *message, unsigned int length)
 {
-  Serial.print("Message arrived [");
-  Serial.print(topic);
-  Serial.print("] ");
-  String msg;
-  for (int i = 0; i < length; i++)
-  {
-    msg += (char)message[i];
-  }
-  Serial.println(msg);
+    Serial.print("Message arrived [");
+    Serial.print(topic);
+    Serial.print("] ");
+    String msg;
+    for (int i = 0; i < length; i++)
+    {
+        msg += (char)message[i];
+    }
+    Serial.println(msg);
 
-  if (String(topic) == ledTopic)
-  {
-    if (msg == "ona")
+    if (String(topic) == ledTopic)
     {
-      digitalWrite(LED_BUILTIN, LOW);
-      Serial.println("LED ON");
+        if (msg == "ona")
+        {
+            digitalWrite(LED_BUILTIN, LOW);
+            Serial.println("LED ON");
+        }
+        else if (msg == "off")
+        {
+            digitalWrite(LED_BUILTIN, HIGH);
+            Serial.println("LED OFF");
+        }
     }
-    else if (msg == "off")
-    {
-      digitalWrite(LED_BUILTIN, HIGH);
-      Serial.println("LED OFF");
-    }
-  }
 }
 
 void setup_wifi()
 {
-  WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED)
-    delay(500);
-  Serial.println("WiFi connected");
+    delay(10);
+    Serial.println();
+    Serial.print("Connecting to ");
+    Serial.println(ssid);
+    WiFi.begin(ssid, password);
+    while (WiFi.status() != WL_CONNECTED)
+    {
+        delay(500);
+        Serial.print(".");
+    }
+    Serial.println("\nWiFi connected");
 }
 
 void reconnect()
 {
-  while (!client.connected())
-  {
-    if (client.connect("ESP32ClientPinka", mqtt_user, mqtt_password))
+    while (!client.connected())
     {
-      client.subscribe(ledTopic);
-      Serial.println("Subscribed to LED topic");
+        Serial.print("Attempting MQTT connection...\n");
+        if (client.connect("ESP32Client", mqtt_user, mqtt_pass))
+        {
+            Serial.println("connected\n");
+            client.subscribe("esp32/led");
+        }
+        else
+        {
+            Serial.print("failed, rc=");
+            Serial.print(client.state());
+            Serial.println(" try again in 5 seconds\n");
+            delay(5000);
+        }
     }
-    else
-    {
-      delay(2000);
-    }
-  }
 }
+
+// void callback(char *topic, byte *payload, unsigned int length)
+// {
+//     Serial.print("Message arrived [");
+//     Serial.print(topic);
+//     Serial.print("] \n");
+//     for (int i = 0; i < length; i++)
+//     {
+//         Serial.print((char)payload[i]);
+//     }
+//     Serial.println();
+// }
 
 void setup()
 {
-  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); // Disable brownout detector
-  pinMode(LED_BUILTIN, OUTPUT);
-  Serial.begin(9600);
-  Serial.println("Brownout detector disabled.");
-  Serial.println("Пошук датчиків...");
+    Serial.begin(9600);
+    setup_wifi();
+    pinMode(LED_BUILTIN, OUTPUT);
+    sensor.findSensors();
+    espClient.setCACert(ca_cert); // TLS сертифікат
+    espClient.setTimeout(5000);   // 5 сек
+#ifdef ESP32
+    espClient.setHandshakeTimeout(30); // якщо версія ядра ESP32 >= 3.0
+#endif
+    client.setServer(mqtt_server, mqtt_port);
+    client.setKeepAlive(60); // 60 секунд
+    client.setCallback(callback);
 
-  sensor.findSensors();
-
-  setup_wifi();
-  // Налаштування root CA для TLS
-  espClient.setCACert(root_ca);
-  client.setServer(mqtt_server, mqtt_port);
-  client.setCallback(callback);
+    reconnect();
 }
-
 unsigned long lastMsg = 0;
-bool isOn = false;
+const char *messageTopic = "esp32/test";
 void loop()
 {
-  if (!client.connected())
-    reconnect();
-  client.loop();
-
-  for (int i = 0; i < sensor.getSensorCount(); i++)
-  {
-    float tempC = sensor.readTemperature(i);
-    if (!isnan(tempC))
+    if (!client.connected())
     {
-      String payload = "Sensor " + String(i + 1) + ": " + String(tempC);
-      client.publish(temperatureTopic, payload.c_str());
-      Serial.println(payload);
+        Serial.print("MQTT state: ");
+        Serial.println(client.state());
+        reconnect();
     }
-  }
-  unsigned long now = millis();
-  if (now - lastMsg > 2000)
-  {
-    lastMsg = now;
+    client.loop();
 
-    float tempC = sensor.readTemperature(0);
-    if (!isnan(tempC))
-    {
-      String payload = "Sensor 1: " + String(tempC);
-      // client.publish(temperatureTopic, payload.c_str());
-      Serial.println(payload);
+    unsigned long now = millis();
+    if (now - lastMsg > 5000)
+    { // кожні 5 секунд
+        lastMsg = now;
+        // String payload = "Sensor " + String(i + 1) + ": " + String(tempC);
+        // String payload = "Hello from ESP32 over TLS!";
+        // client.publish(messageTopic, payload.c_str());
+        // Serial.print("Delivered: Hello from ESP32 over TLS!\n");
+        float tempC = sensor.readTemperature(0);
+        // Serial.println(sensor.getSensorCount());
+        // Serial.println(tempC);
+        if (!isnan(tempC))
+        {
+            String payload = "Sensor 1: " + String(tempC);
+            // Serial.print(payload);
+            client.publish("esp32/temperature", payload.c_str());
+            Serial.println(payload);
+        }
     }
-  }
 }
